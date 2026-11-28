@@ -2093,30 +2093,14 @@ function chFaceGeometry(p, cx, cy){
   // real, unclamped radius.
   const pupilL = p.pupilRadL;
   const pupilRv = p.pupilRadR;
-  const tilt = Math.max(-75, Math.min(75, p.noseTilt)) * Math.PI/180;
-  const noseLen = 20;
-  const ntx = cx, nty = cy + 6;
-  const nbx = ntx + noseLen*Math.sin(tilt), nby = nty + noseLen*Math.cos(tilt);
-  const fx = nbx, fy = nby;
-
-  // Mouth geometry-safety clamps (Alex 2026-09-15: "нос не должен
-  // пересекаться со ртом, рот не должен уезжать за границы лица и выше
-  // носа"). mouthLen and smile come from their own independent metrics
-  // (eff, lucky) with no built-in awareness of the head size (gcv/hit) or
-  // nose tilt (consist) computed elsewhere in this same function — an
-  // unlucky combination of otherwise-ordinary values (a small head + a
-  // wide mouth, or a tilted nose + a deep frown) can push the mouth
-  // outside the head ellipse or up into the nose. The mouth's corners sit
-  // at a FIXED y (mouthBaseY below); its curve's peak/trough swing up to
-  // ±smile/2 from there. Clamped here, once, using the REAL nose/head
-  // numbers already computed above (nby/fy/p.headW/p.headH) — so this
-  // reacts correctly even mid-demo, when the legend is animating a
-  // DIFFERENT feature (e.g. sweeping "Nose tilt" while the mouth sits at
-  // its real, non-demoed smile) — same "always live" reasoning the
-  // eyeDx/dropL/eyeRxL clamps above already use for anatomically-attached
-  // features, just applied to a genuine physical collision instead of a
-  // shared-config one. Same approach, same tradeoff already accepted for
-  // CH_EYE_OPEN_FLOOR: a bit less range at the extreme so nothing overlaps.
+  // Keep the bridge centered and curve the tip toward the heavier side.
+  const bend = p.noseTilt * 0.55;
+  const bridgeY = cy + 3, tipY = cy + 22;
+  const tipX = cx + bend;
+  const noseD = `M ${cx-2} ${bridgeY}
+    Q ${cx-3} ${cy+14} ${tipX-6} ${tipY}
+    Q ${tipX} ${cy+29} ${tipX+6} ${tipY}
+    Q ${cx+3} ${cy+14} ${cx+2} ${bridgeY}`;
   const mouthBaseY = 40;
   const MOUTH_FACE_MARGIN = 3;   // clearance from the head's own outline
   const MOUTH_NOSE_GAP = 6;      // clearance from the nose's lowest point
@@ -2131,15 +2115,11 @@ function chFaceGeometry(p, cx, cy){
   // the midpoint DOWN, below the fixed corners — see chFaceParamsAt's own
   // comment on the smile sign convention).
   const maxSmileDown = Math.max(0, 2 * (p.headH - MOUTH_FACE_MARGIN - mouthBaseY));
-  // (c) curve can't rise up into the nose when frowning hard (smile < 0
-  // moves the midpoint UP, toward the fixed corners and past them) — use
-  // the nose's own deepest reach, whichever of its two segments sits
-  // lowest (that flips with tilt sign, see the nose-tilt geometry above).
-  const noseBottomOffset = Math.max(nby, fy) - cy;
+  const noseBottomOffset = 25.5;
   const minSmileUp = 2 * (noseBottomOffset + MOUTH_NOSE_GAP - mouthBaseY);
   const smile = Math.max(minSmileUp, Math.min(maxSmileDown, p.smile));
 
-  return {eyeY, base, pupilL, pupilRv, ntx, nty, nbx, nby, fx, fy, mouthBaseY, mouthLen, smile};
+  return {eyeY, base, pupilL, pupilRv, noseD, mouthBaseY, mouthLen, smile};
 }
 
 // "Laughing eye" shape for the optimal-zone highlight (Alex 2026-09-16,
@@ -2167,23 +2147,6 @@ function chFaceGeometry(p, cx, cy){
 // = cy - ry/2 — this is where the pupil has to sit, per Alex's correction
 // ("центр это от края до края по вертикали... зрачок должен быть там"),
 // not at the original `cy` the plain ellipse used.
-const CH_EYE_HOOK_FRAC = 14/45; // tip-flick magnitude, relative to ry (from the approved mockup)
-const CH_EYE_BOT_BULGE_FRAC = 0.25; // how far the shallow bottom edge bulges up from the corners, relative to ry
-function chEyePupilCenterY(cy, ry){ return cy - ry / 2; }
-function chEyeLensPath(cx, cy, rx, ry){
-  const hook = CH_EYE_HOOK_FRAC * ry;
-  const topPeakY = (cy - ry).toFixed(1);
-  const topMidCtrlY = (cy - hook - ry * 0.3).toFixed(1);
-  const left = (cx - rx).toFixed(1), right = (cx + rx).toFixed(1);
-  const cyf = cy.toFixed(1), cxf = cx.toFixed(1);
-  const leftMidX = (cx - rx * 0.6).toFixed(1), leftPeakX = (cx - rx * 0.3).toFixed(1);
-  const rightMidX = (cx + rx * 0.6).toFixed(1), rightPeakX = (cx + rx * 0.3).toFixed(1);
-  const botCtrlY = (cy - CH_EYE_BOT_BULGE_FRAC * ry).toFixed(1);
-  return `M ${left} ${cyf} C ${leftMidX} ${topMidCtrlY}, ${leftPeakX} ${topPeakY}, ${cxf} ${topPeakY} `
-       + `C ${rightPeakX} ${topPeakY}, ${rightMidX} ${topMidCtrlY}, ${right} ${cyf} `
-       + `Q ${cxf} ${botCtrlY} ${left} ${cyf} Z`;
-}
-
 // opts.box — ОБЩИЙ кадр на обе морды (Alex 2026-09-27, шторка). Обычно кадр
 // считается от высоты головы этой морды, и у двух периодов он разный: разная
 // высота viewBox при одинаковой ширине на экране = разный масштаб и разное
@@ -2212,7 +2175,7 @@ function faceEarringChain(links, x, y, lang){
 function chFaceSvg(p, cx, faceId, opts){
   const cy = chHeadCy(p.headH);
   const box = (opts && opts.box) || chFaceCanvasBox(p.headH);
-  const {eyeY, base, pupilL, pupilRv, ntx, nty, nbx, nby, fx, fy, mouthBaseY, mouthLen, smile} = chFaceGeometry(p, cx, cy);
+  const {eyeY, base, pupilL, pupilRv, noseD, mouthBaseY, mouthLen, smile} = chFaceGeometry(p, cx, cy);
   const bh = p.browHalf;
   const my = cy + mouthBaseY;
   // Green outline/fill when a trait's real data sits in its optimal zone
@@ -2225,37 +2188,19 @@ function chFaceSvg(p, cx, faceId, opts){
   // forces a feature to n=1 moves/resizes the shape without recoloring it,
   // and the color stays correctly anchored to the real data throughout.
   const ink = key => (p.optimal && p.optimal[key]) ? "var(--good)" : "var(--text-primary)";
-  // Optimal eyes get the sharp-cornered "lens" shape (chEyeLensPath) instead
-  // of the plain ellipse — same rx/ry, so nothing downstream (the pupil
-  // clip, chApplySvgParams' size updates below) needs to change, just the outline.
-  const eyeShape = (side, cxEye, rxV, ryV) => (p.optimal && p.optimal[side])
-    ? `<path data-feature="eyeWidth eyeOpen eyeDx" data-eye-rx="${rxV.toFixed(1)}" data-eye-ry="${ryV.toFixed(1)}" d="${chEyeLensPath(cxEye, eyeY, rxV, ryV)}" fill="#fff" stroke="${ink(side)}" stroke-width="2.2" stroke-linejoin="miter"/>`
-    : `<ellipse data-feature="eyeWidth eyeOpen eyeDx" cx="${cxEye.toFixed(1)}" cy="${eyeY}" rx="${rxV.toFixed(1)}" ry="${ryV.toFixed(1)}" fill="#fff" stroke="${ink(side)}" stroke-width="2.2"/>`;
-  // data-feature tokens let the legend's tap-to-animate (chAnimateLegend()
-  // below) find the right element(s) — some elements carry more than one
-  // token because they're the SAME geometry two different config entries
-  // drive (e.g. one <ellipse> has both rx from "eyeWidth" and ry from "eyeOpen").
-  // Un-stroked, un-filled copy of the same outline, used only as a
-  // <clipPath> so an oversized pupil (see chFaceGeometry -- no more radius
-  // clamp) gets visually cut off at the eyelid instead of shrunk to fit
-  // (Alex 2026-09-17). data-clip-eye lets chApplySvgParams() resize these
-  // in place during the legend's demo sweep, same as the visible eye
-  // shape itself. IDs carry faceId because this page shows two faces
-  // (before/after) at once, in the same document -- unqualified ids would
-  // collide and one face's pupils would clip against the OTHER face's eyes.
-  const eyeClipShape = (tag, side, cxEye, rxV, ryV) => (p.optimal && p.optimal[side])
-    ? `<path data-clip-eye="${tag}" d="${chEyeLensPath(cxEye, eyeY, rxV, ryV)}"/>`
-    : `<ellipse data-clip-eye="${tag}" cx="${cxEye.toFixed(1)}" cy="${eyeY}" rx="${rxV.toFixed(1)}" ry="${ryV.toFixed(1)}"/>`;
+  const eyeShape = (side, cxEye, rx, ry) =>
+    `<ellipse data-feature="eyeWidth eyeOpen eyeDx" cx="${cxEye}" cy="${eyeY}" rx="${rx}" ry="${ry}" fill="#fff" stroke="${ink(side)}" stroke-width="2.2"/>`;
+  const eyeClipShape = (tag, cxEye, rx, ry) =>
+    `<ellipse data-clip-eye="${tag}" cx="${cxEye}" cy="${eyeY}" rx="${rx}" ry="${ry}"/>`;
   const clipIdL = `chEyeClipL-${faceId}`, clipIdR = `chEyeClipR-${faceId}`;
   const browLX1 = (cx-p.browDx-bh).toFixed(1), browLY1 = base.toFixed(1), browLX2 = (cx-p.browDx+bh).toFixed(1), browLY2 = (base+p.dropL).toFixed(1);
   const browRX1 = (cx+p.browDx-bh).toFixed(1), browRY1 = (base+p.dropR).toFixed(1), browRX2 = (cx+p.browDx+bh).toFixed(1), browRY2 = base.toFixed(1);
-  const noseBX2 = nbx.toFixed(1), noseBY2 = nby.toFixed(1);
   const mouthD = `M ${(cx-mouthLen/2).toFixed(1)} ${my} Q ${cx} ${(my+smile).toFixed(1)} ${(cx+mouthLen/2).toFixed(1)} ${my}`;
   const pinned = (opts && opts.box) ? ` data-vb-y="${box.viewBoxY.toFixed(1)}"` : "";
   return `<svg viewBox="0 ${box.viewBoxY.toFixed(1)} 220 ${box.viewBoxH.toFixed(1)}"${pinned} class="${(opts && opts.cls) || ""}" style="width:100%; height:auto; display:block;">
     <defs>
-      <clipPath id="${clipIdL}">${eyeClipShape("L", "eyeL", cx-p.eyeDx, p.eyeRxL, p.openL)}</clipPath>
-      <clipPath id="${clipIdR}">${eyeClipShape("R", "eyeR", cx+p.eyeDx, p.eyeRxR, p.openR)}</clipPath>
+      <clipPath id="${clipIdL}">${eyeClipShape("L", cx-p.eyeDx, p.eyeRxL, p.openL)}</clipPath>
+      <clipPath id="${clipIdR}">${eyeClipShape("R", cx+p.eyeDx, p.eyeRxR, p.openR)}</clipPath>
     </defs>
     <circle data-feature="ears" cx="${(cx-p.headW).toFixed(1)}" cy="${eyeY}" r="${p.earRadL.toFixed(1)}" fill="var(--surface)" stroke="${ink('earL')}" stroke-width="2"/>
     <circle data-feature="ears" cx="${(cx+p.headW).toFixed(1)}" cy="${eyeY}" r="${p.earRadR.toFixed(1)}" fill="var(--surface)" stroke="${ink('earR')}" stroke-width="2"/>
@@ -2268,12 +2213,10 @@ function chFaceSvg(p, cx, faceId, opts){
     ${chHitLine(browRX1, browRY1, browRX2, browRY2, "brow")}
     ${eyeShape('eyeL', cx-p.eyeDx, p.eyeRxL, p.openL)}
     ${eyeShape('eyeR', cx+p.eyeDx, p.eyeRxR, p.openR)}
-    <circle data-feature="pupilR" clip-path="url(#${clipIdL})" cx="${(cx-p.eyeDx).toFixed(1)}" cy="${(p.optimal && p.optimal.eyeL ? chEyePupilCenterY(eyeY, p.openL) : eyeY).toFixed(1)}" r="${pupilL.toFixed(1)}" fill="${ink('pupilL')}"/>
-    <circle data-feature="pupilR" clip-path="url(#${clipIdR})" cx="${(cx+p.eyeDx).toFixed(1)}" cy="${(p.optimal && p.optimal.eyeR ? chEyePupilCenterY(eyeY, p.openR) : eyeY).toFixed(1)}" r="${pupilRv.toFixed(1)}" fill="${ink('pupilR')}"/>
-    <line data-feature="noseTilt" x1="${ntx}" y1="${nty}" x2="${nbx.toFixed(1)}" y2="${nby.toFixed(1)}" stroke="${ink('noseTilt')}" stroke-width="2" stroke-linecap="round"/>
-    ${chHitLine(ntx, nty, noseBX2, noseBY2, "noseTilt")}
-    <line data-feature="noseTilt" x1="${nbx.toFixed(1)}" y1="${nby.toFixed(1)}" x2="${fx.toFixed(1)}" y2="${fy.toFixed(1)}" stroke="${ink('noseTilt')}" stroke-width="2" stroke-linecap="round"/>
-    ${chHitLine(noseBX2, noseBY2, fx.toFixed(1), fy.toFixed(1), "noseTilt")}
+    <circle data-feature="pupilR" clip-path="url(#${clipIdL})" cx="${(cx-p.eyeDx).toFixed(1)}" cy="${eyeY}" r="${pupilL.toFixed(1)}" fill="${ink('pupilL')}"/>
+    <circle data-feature="pupilR" clip-path="url(#${clipIdR})" cx="${(cx+p.eyeDx).toFixed(1)}" cy="${eyeY}" r="${pupilRv.toFixed(1)}" fill="${ink('pupilR')}"/>
+    <path data-feature="noseTilt" d="${noseD}" fill="none" stroke="${ink('noseTilt')}" stroke-width="2" stroke-linecap="round"/>
+    ${chHitPath(noseD, "noseTilt")}
     <path data-feature="mouthLen smile" data-cx="${cx}" data-y="${my}" data-mouth-len="${mouthLen.toFixed(1)}" data-smile="${smile.toFixed(1)}" d="${mouthD}" fill="none" stroke="${ink('mouth')}" stroke-width="3.2" stroke-linecap="round"/>
     ${chHitPath(mouthD, "mouthLen smile")}
   </svg>`;
@@ -2333,8 +2276,8 @@ const CH_LEGEND = {en:[], ru:[]};
    "The more consistent your misses, the wider the eye. Left is early, right is late.",
    "Чем ровнее промахи, тем шире открыт глаз. Слева ранние, справа поздние."],
   ["noseTilt", {feature:"noseTilt"}, ["redShare"],
-   "The nose leans toward the side with more total error. Equal weight keeps it straight.",
-   "Нос наклоняется в сторону, где больше сумма промахов. При равном весе он прямой."],
+   "The nose is symmetric at equal error weight. It curves more as one side outweighs the other.",
+   "При равном весе промахов нос симметричен. Чем больше перевес одной стороны, тем сильнее нос изгибается в её сторону."],
   ["smile", {feature:"smile"}, ["lucky"],
    "A higher Luck Index makes a bigger smile. At the chance baseline the mouth is straight.",
    "Чем выше индекс удачи, тем шире улыбка. На уровне случайных попаданий рот прямой."]
@@ -2698,7 +2641,7 @@ const CH_CREDIT = {
 function chApplySvgParams(svg, p, cx){
   const cy = chHeadCy(p.headH);
   const box = chFaceCanvasBox(p.headH);
-  const {eyeY, base, pupilL, pupilRv, ntx, nty, nbx, nby, fx, fy, mouthBaseY, mouthLen, smile} = chFaceGeometry(p, cx, cy);
+  const {eyeY, base, pupilL, pupilRv, noseD, mouthBaseY, mouthLen, smile} = chFaceGeometry(p, cx, cy);
   const bh = p.browHalf;
   const my = cy + mouthBaseY;
 
@@ -2734,49 +2677,28 @@ function chApplySvgParams(svg, p, cx){
   if (browHits[0]){ browHits[0].setAttribute("x1",browLX1); browHits[0].setAttribute("y1",browLY1); browHits[0].setAttribute("x2",browLX2); browHits[0].setAttribute("y2",browLY2); }
   if (browHits[1]){ browHits[1].setAttribute("x1",browRX1); browHits[1].setAttribute("y1",browRY1); browHits[1].setAttribute("x2",browRX2); browHits[1].setAttribute("y2",browRY2); }
 
-  // Tag-agnostic (Alex 2026-09-16: optimal eyes render as a <path> "lens"
-  // instead of a plain <ellipse> — chFaceSvg() decides which tag based on
-  // p.optimal at initial render, and that flag is stable for the life of
-  // this <svg> since it's built from REAL data only, never the demo
-  // override — so whichever tag is actually in the DOM here just needs its
-  // own attributes kept in sync, not swapped).
-  const eyes = svg.querySelectorAll('[data-feature~="eyeWidth"]');
-  const updateEye = (el, cxEye, rxV, ryV) => {
+  const eyes = svg.querySelectorAll('ellipse[data-feature~="eyeOpen"]');
+  const updateEye = (el, x, rx, ry) => {
     if (!el) return;
-    if (el.tagName === "ellipse"){
-      el.setAttribute("cx", cxEye.toFixed(1)); el.setAttribute("cy", eyeY);
-      el.setAttribute("rx", rxV.toFixed(1)); el.setAttribute("ry", ryV.toFixed(1));
-    } else {
-      el.setAttribute("data-eye-rx", rxV.toFixed(1)); el.setAttribute("data-eye-ry", ryV.toFixed(1));
-      el.setAttribute("d", chEyeLensPath(cxEye, eyeY, rxV, ryV));
-    }
+    el.setAttribute("cx", x);
+    el.setAttribute("cy", eyeY);
+    el.setAttribute("rx", rx);
+    el.setAttribute("ry", ry);
   };
   updateEye(eyes[0], cx-p.eyeDx, p.eyeRxL, p.openL);
   updateEye(eyes[1], cx+p.eyeDx, p.eyeRxR, p.openR);
-
-  // Pupil clip shapes (Alex 2026-09-17) -- same outline as the eyes just
-  // updated above, kept in lockstep so a legend demo that resizes an eye
-  // (eyeWidth/eyeOpen/eyeDx) doesn't leave the pupil's clip mask pointing
-  // at the eye's OLD shape mid-sweep.
   updateEye(svg.querySelector('[data-clip-eye="L"]'), cx-p.eyeDx, p.eyeRxL, p.openL);
   updateEye(svg.querySelector('[data-clip-eye="R"]'), cx+p.eyeDx, p.eyeRxR, p.openR);
 
-  // Optimal eyes' pupil sits at the lens shape's own true vertical center
-  // (chEyePupilCenterY), not the plain ellipse's eyeY — see chEyeLensPath's
-  // own comment for the closed-form derivation (Alex 2026-09-16).
   const pupils = svg.querySelectorAll('circle[data-feature~="pupilR"]');
-  const pupilL_cy = (p.optimal && p.optimal.eyeL) ? chEyePupilCenterY(eyeY, p.openL) : eyeY;
-  const pupilR_cy = (p.optimal && p.optimal.eyeR) ? chEyePupilCenterY(eyeY, p.openR) : eyeY;
-  if (pupils[0]){ pupils[0].setAttribute("cx",(cx-p.eyeDx).toFixed(1)); pupils[0].setAttribute("cy",pupilL_cy.toFixed(1)); pupils[0].setAttribute("r",pupilL.toFixed(1)); }
-  if (pupils[1]){ pupils[1].setAttribute("cx",(cx+p.eyeDx).toFixed(1)); pupils[1].setAttribute("cy",pupilR_cy.toFixed(1)); pupils[1].setAttribute("r",pupilRv.toFixed(1)); }
-
-  const noseBX2 = nbx.toFixed(1), noseBY2 = nby.toFixed(1), noseFX2 = fx.toFixed(1), noseFY2 = fy.toFixed(1);
-  const noseLines = svg.querySelectorAll('line[data-feature~="noseTilt"]:not([data-hit-overlay])');
-  if (noseLines[0]){ noseLines[0].setAttribute("x1",ntx); noseLines[0].setAttribute("y1",nty); noseLines[0].setAttribute("x2",noseBX2); noseLines[0].setAttribute("y2",noseBY2); }
-  if (noseLines[1]){ noseLines[1].setAttribute("x1",noseBX2); noseLines[1].setAttribute("y1",noseBY2); noseLines[1].setAttribute("x2",noseFX2); noseLines[1].setAttribute("y2",noseFY2); }
-  const noseHits = svg.querySelectorAll('line[data-feature~="noseTilt"][data-hit-overlay]');
-  if (noseHits[0]){ noseHits[0].setAttribute("x1",ntx); noseHits[0].setAttribute("y1",nty); noseHits[0].setAttribute("x2",noseBX2); noseHits[0].setAttribute("y2",noseBY2); }
-  if (noseHits[1]){ noseHits[1].setAttribute("x1",noseBX2); noseHits[1].setAttribute("y1",noseBY2); noseHits[1].setAttribute("x2",noseFX2); noseHits[1].setAttribute("y2",noseFY2); }
+  [pupilL, pupilRv].forEach((radius, i) => {
+    const pupil = pupils[i];
+    if (!pupil) return;
+    pupil.setAttribute("cx", cx + (i === 0 ? -p.eyeDx : p.eyeDx));
+    pupil.setAttribute("cy", eyeY);
+    pupil.setAttribute("r", radius);
+  });
+  svg.querySelectorAll('path[data-feature~="noseTilt"]').forEach(path => path.setAttribute("d", noseD));
 
   const mouthD = `M ${(cx-mouthLen/2).toFixed(1)} ${my} Q ${cx} ${(my+smile).toFixed(1)} ${(cx+mouthLen/2).toFixed(1)} ${my}`;
   const mouth = svg.querySelector('path[data-feature~="mouthLen"]:not([data-hit-overlay])');
@@ -2872,7 +2794,7 @@ function chAnimateLegend(row){
 }
 function faceComparison(rows, lang){
   const en = lang === "en";
-  const changed = [], steady = [];
+  const lines = [];
   for (const row of rows){
     const {key, before, after, delta, dir} = row;
     if (before == null || after == null) continue;
@@ -2906,19 +2828,22 @@ function faceComparison(rows, lang){
     const chip = `<span class="inline-chip ${stable ? "flat" : dir}">${change} <span class="chip-vals">(${values})</span></span>`;
     const name = `<b class="metric-name" data-tip="${legend.desc}">${label}</b>`;
     const demo = `<span class="feature-icon" data-key="${key}" data-tip="${legend.desc}" role="button" tabindex="0">🙂</span>`;
-    (stable ? steady : changed).push(`<p>${chip}${name} ${note} ${demo}</p>`);
-  }
-  if (!changed.length && !steady.length){
-    return en ? "<p>Not enough history to compare these periods.</p>" : "<p>Пока мало данных для сравнения периодов.</p>";
+    lines.push(`<p>${chip}${name} ${note} ${demo}</p>`);
   }
   const title = en ? "Here's how you're doing:" : "Вот как вы справляетесь:";
-  const steadyTitle = en ? "Holding steady" : "Держится стабильно";
+  const summary = lines.join("") || (en
+    ? "<p>Not enough history to compare these periods.</p>"
+    : "<p>Пока мало данных для сравнения периодов.</p>");
+  const green = en
+    ? "On each face, green marks up to three traits closest to their best values: smaller misses, less spread, more even balance or a higher Luck Index. A green badge marks an improvement over the previous period."
+    : "На каждом лице зелёным выделено до трёх черт, чьи показатели ближе всего к лучшим значениям: меньшая ошибка, меньший разброс, более ровный баланс или более высокий индекс удачи. Зелёная плашка означает улучшение относительно прошлого периода.";
+  const earrings = en
+    ? "Earrings: green rings are twins, gold links are neighbors. Left is early, right is late."
+    : "Серьги: зелёные кольца — близнецы, золотистые звенья — соседи. Слева ранние промахи, справа поздние.";
   const note = en
     ? "Next time you press STOP, see if you can tell whether you were early or late before the number appears."
     : "В следующий раз попробуй после СТОП угадать, раньше ты остановился или позже, пока не увидишь число.";
-  return (changed.length ? `<h4>${title}</h4>${changed.join("")}` : "")
-    + (steady.length ? `<h4>${steadyTitle}</h4>${steady.join("")}` : "")
-    + `<p>${note}</p>`;
+  return `<h4>${title}</h4>${summary}<p>${green}</p><p>${earrings}</p><p>${note}</p>`;
 }
 
 function render(){
