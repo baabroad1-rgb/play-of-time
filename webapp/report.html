@@ -2159,20 +2159,35 @@ function chFaceGeometry(p, cx, cy){
 // вместо перехода. Поэтому buildFaces() считает кадр по БОЛЬШЕЙ из двух голов
 // и передаёт его обеим. Кадр запоминается в data-vb-y, чтобы демо-прогон
 // легенды (chApplySvgParams) его не пересчитал обратно.
-function faceEarringChain(links, x, y, lang){
+function faceEarringChain(links, x, y, lang, outward){
   if (!links?.length) return "";
-  const step = Math.min(6, 60 / links.length);
   const twins = links.filter(kind => kind === "twin").length;
   const neighbors = links.length - twins;
   const label = lang === "ru" ? `Близнецы: ${twins}. Соседи: ${neighbors}.` : `Twins: ${twins}. Neighbors: ${neighbors}.`;
+  const visible = links.slice(0, 10);
+  const twinOverflow = twins - visible.filter(kind => kind === "twin").length;
+  const neighborOverflow = links.length - visible.length - twinOverflow;
+  const gold = "#f5bd76", green = "#8eff51";
+  const secondX = x + 8 * outward;
+  const clasp = visible.length > 5
+    ? `<path d="M ${x} ${y} Q ${secondX} ${y-4} ${secondX} ${y+2}" stroke="var(--text-primary)"/>`
+    : "";
+  const overflow = [
+    [twinOverflow, green, y + 43],
+    [neighborOverflow, gold, y + 54]
+  ].map(([count, color, baseline]) => count > 0
+    ? `<text x="${x}" y="${baseline}" font-size="9" font-weight="700" text-anchor="middle" fill="var(--text-primary)" stroke="none"><tspan fill="${color}" stroke="var(--text-primary)" stroke-width="0.6" paint-order="stroke">●</tspan> +${count}</text>`
+    : "").join("");
   return `<g fill="none" stroke-width="1.3" role="img" aria-label="${label}"><title>${label}</title>
-    ${links.map((kind, i) => {
-      const center = (y + (i + 0.65) * step).toFixed(2);
-      const radius = (step * 0.67).toFixed(2);
+    ${clasp}
+    ${visible.map((kind, i) => {
+      const linkX = i < 5 ? x : secondX;
+      const center = y + 3.9 + (i % 5) * 6 + (i < 5 ? 0 : 2);
       return kind === "twin"
-        ? `<ellipse data-earring="twin" stroke="#8eff51" cx="${x}" cy="${center}" rx="3" ry="${radius}"/>`
-        : `<rect data-earring="neighbor" stroke="#f5bd76" x="${x-2.6}" y="${(Number(center) - Number(radius)).toFixed(2)}" width="5.2" height="${(2 * Number(radius)).toFixed(2)}" rx="0.8"/>`;
+        ? `<ellipse data-earring="twin" stroke="${green}" cx="${linkX}" cy="${center}" rx="3" ry="4"/>`
+        : `<rect data-earring="neighbor" stroke="${gold}" x="${linkX-2.6}" y="${center-4}" width="5.2" height="8" rx="0.8"/>`;
     }).join("")}
+    ${overflow}
   </g>`;
 }
 
@@ -2208,8 +2223,8 @@ function chFaceSvg(p, cx, faceId, opts){
     </defs>
     <circle data-feature="ears" cx="${(cx-p.headW).toFixed(1)}" cy="${eyeY}" r="${p.earRadL.toFixed(1)}" fill="var(--surface)" stroke="${ink('earL')}" stroke-width="2"/>
     <circle data-feature="ears" cx="${(cx+p.headW).toFixed(1)}" cy="${eyeY}" r="${p.earRadR.toFixed(1)}" fill="var(--surface)" stroke="${ink('earR')}" stroke-width="2"/>
-    ${faceEarringChain(p.earrings?.early, cx-p.headW-6, eyeY+7, state.lang)}
-    ${faceEarringChain(p.earrings?.late, cx+p.headW+6, eyeY+7, state.lang)}
+    ${faceEarringChain(p.earrings?.early, cx-p.headW-6, eyeY+7, state.lang, -1)}
+    ${faceEarringChain(p.earrings?.late, cx+p.headW+6, eyeY+7, state.lang, 1)}
     <ellipse data-feature="headW headEcc" cx="${cx}" cy="${cy}" rx="${p.headW.toFixed(1)}" ry="${p.headH.toFixed(1)}" fill="var(--surface)" stroke="${ink('head')}" stroke-width="3"/>
     <line data-feature="brow" x1="${browLX1}" y1="${browLY1}" x2="${browLX2}" y2="${browLY2}" stroke="${ink('browL')}" stroke-width="3.4" stroke-linecap="round"/>
     ${chHitLine(browLX1, browLY1, browLX2, browLY2, "brow")}
@@ -2855,8 +2870,8 @@ function faceComparison(rows, lang, current, previous){
     ? "Up to three traits closest to their best values are green on each face. A green badge marks improvement over the comparison period."
     : "На каждом лице зеленеют до трёх черт, ближайших к своим лучшим значениям. Зелёная плашка означает улучшение относительно периода сравнения.";
   const earrings = en
-    ? "Earrings: green rings are twins, gold links are neighbors. Left is early, right is late."
-    : "Серьги: зелёные кольца — близнецы, золотистые звенья — соседи. Слева ранние промахи, справа поздние.";
+    ? "Earrings: green rings are twins, gold links are neighbors. Left is early, right is late. Each clasp holds up to ten links. The numbers below count the rest."
+    : "Серьги: зелёные кольца — близнецы, золотистые звенья — соседи. Слева ранние промахи, справа поздние. На застёжке видно до десяти звеньев. Цифры внизу показывают, сколько ещё.";
   const note = en
     ? "Next time you press STOP, see if you can tell whether you were early or late before the number appears."
     : "В следующий раз попробуй после СТОП угадать, раньше ты остановился или позже, пока не увидишь число.";
