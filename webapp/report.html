@@ -564,8 +564,7 @@
         <h1 id="pageTitle">Ваш результат в Play of Time</h1>
         <div class="seg" id="langSeg"></div>
       </div>
-      <p class="lede" id="pageLede">Два лица — «было» и «стало» — показывают сразу все 9 психологических
-        измерений: задайте любой период и период сравнения и считайте общее впечатление на глаз, без
+      <p class="lede" id="pageLede">Два лица — «было» и «стало» — показывают изменения: задайте любой период и период сравнения и считайте общее впечатление на глаз, без
         чтения цифр.</p>
 
       <p id="loadingMsg" style="font-size:14px; color:var(--text-secondary);">Loading your results…</p>
@@ -1255,7 +1254,7 @@ function midDate(minStr, maxStr){
 const STR = {
   ru: {
     title: "Ваш результат в Play of Time",
-    lede: "Два лица — «было» и «стало» — показывают сразу все 9 психологических измерений: задайте любой период и период сравнения и считайте общее впечатление на глаз, без чтения цифр.",
+    lede: "Два лица — «было» и «стало» — показывают изменения: задайте любой период и период сравнения и считайте общее впечатление на глаз, без чтения цифр.",
     faceBefore: "Было",
     faceAfter: "Стало",
     faceNoData: "Нет попыток за этот период — выберите другой выше.",
@@ -1277,7 +1276,7 @@ const STR = {
   },
   en: {
     title: "Your Play of Time Results",
-    lede: "Two faces — \"before\" and \"after\" — show all 9 psychological measures at once: pick any period and a comparison period and read the overall impression at a glance, no numbers required.",
+    lede: "Two faces — \"before\" and \"after\" — show how your timing changed between the selected periods.",
     faceBefore: "Before",
     faceAfter: "After",
     faceNoData: "No attempts in this period — pick another one above.",
@@ -2050,14 +2049,27 @@ function chFaceParamsAt(set_, before, after, override){
   // Same shallow angle at either end, with a level brow at the midpoint.
   const browHalf = 14;
   const browRise = 2 * browHalf * Math.tan(18 * Math.PI / 180);
+  const actual = facePositions(set_);
+  const scores = {
+    browL: set_.earlyRms == null ? -1 : 1 - actual.brow[0],
+    browR: set_.lateRms == null ? -1 : 1 - actual.brow[1],
+    eyeL: set_.earlySpread == null ? -1 : 1 - actual.eyeOpen[0],
+    eyeR: set_.lateSpread == null ? -1 : 1 - actual.eyeOpen[1],
+    noseTilt: set_.redShare == null ? -1 : 1 - 2 * Math.abs(actual.noseTilt[0] - 0.5),
+    mouth: actual.smile[0]
+  };
+  const optimal = Object.fromEntries(Object.entries(scores)
+    .filter(([, score]) => score >= 0).sort((a, b) => b[1] - a[1])
+    .slice(0, 3).map(([feature]) => [feature, true]));
   return {
+    optimal,
     dropL: (2 * browL - 1) * browRise, dropR: (2 * browR - 1) * browRise,
     openL: 11 - 8 * eyeL, openR: 11 - 8 * eyeR,
     eyeRxL: 13, eyeRxR: 13, eyeDx: 23, browDx: 23, browHalf,
     noseTilt: (2 * nose - 1) * 20,
     headW: 62, headH: 80, pupilRadL: 3.5, pupilRadR: 3.5,
     earrings: set_.earrings,
-    earRadL: 5, earRadR: 5, mouthLen: 32,
+    earRadL: 9, earRadR: 9, mouthLen: 36,
     smile: index <= 1 ? 12 * (index - 1) : 6 * (index - 1)
   };
 }
@@ -2180,16 +2192,19 @@ function chEyeLensPath(cx, cy, rx, ry){
 // вместо перехода. Поэтому buildFaces() считает кадр по БОЛЬШЕЙ из двух голов
 // и передаёт его обеим. Кадр запоминается в data-vb-y, чтобы демо-прогон
 // легенды (chApplySvgParams) его не пересчитал обратно.
-function faceEarringChain(links, x, y, color){
+function faceEarringChain(links, x, y, lang){
   if (!links?.length) return "";
   const step = Math.min(6, 60 / links.length);
-  return `<g fill="none" stroke="${color}" stroke-width="1.3">
+  const twins = links.filter(kind => kind === "twin").length;
+  const neighbors = links.length - twins;
+  const label = lang === "ru" ? `Близнецы: ${twins}. Соседи: ${neighbors}.` : `Twins: ${twins}. Neighbors: ${neighbors}.`;
+  return `<g fill="none" stroke-width="1.3" role="img" aria-label="${label}"><title>${label}</title>
     ${links.map((kind, i) => {
       const center = (y + (i + 0.65) * step).toFixed(2);
       const radius = (step * 0.67).toFixed(2);
       return kind === "twin"
-        ? `<ellipse data-earring="twin" cx="${x}" cy="${center}" rx="3" ry="${radius}"/>`
-        : `<rect data-earring="neighbor" x="${x-2.6}" y="${(Number(center) - Number(radius)).toFixed(2)}" width="5.2" height="${(2 * Number(radius)).toFixed(2)}" rx="0.8"/>`;
+        ? `<ellipse data-earring="twin" stroke="#8eff51" cx="${x}" cy="${center}" rx="3" ry="${radius}"/>`
+        : `<rect data-earring="neighbor" stroke="#f5bd76" x="${x-2.6}" y="${(Number(center) - Number(radius)).toFixed(2)}" width="5.2" height="${(2 * Number(radius)).toFixed(2)}" rx="0.8"/>`;
     }).join("")}
   </g>`;
 }
@@ -2244,8 +2259,8 @@ function chFaceSvg(p, cx, faceId, opts){
     </defs>
     <circle data-feature="ears" cx="${(cx-p.headW).toFixed(1)}" cy="${eyeY}" r="${p.earRadL.toFixed(1)}" fill="var(--surface)" stroke="${ink('earL')}" stroke-width="2"/>
     <circle data-feature="ears" cx="${(cx+p.headW).toFixed(1)}" cy="${eyeY}" r="${p.earRadR.toFixed(1)}" fill="var(--surface)" stroke="${ink('earR')}" stroke-width="2"/>
-    ${faceEarringChain(p.earrings?.early, cx-p.headW-3, eyeY+4, "#c23b43")}
-    ${faceEarringChain(p.earrings?.late, cx+p.headW+3, eyeY+4, "#285fb0")}
+    ${faceEarringChain(p.earrings?.early, cx-p.headW-6, eyeY+7, state.lang)}
+    ${faceEarringChain(p.earrings?.late, cx+p.headW+6, eyeY+7, state.lang)}
     <ellipse data-feature="headW headEcc" cx="${cx}" cy="${cy}" rx="${p.headW.toFixed(1)}" ry="${p.headH.toFixed(1)}" fill="var(--surface)" stroke="${ink('head')}" stroke-width="3"/>
     <line data-feature="brow" x1="${browLX1}" y1="${browLY1}" x2="${browLX2}" y2="${browLY2}" stroke="${ink('browL')}" stroke-width="3.4" stroke-linecap="round"/>
     ${chHitLine(browLX1, browLY1, browLX2, browLY2, "brow")}
@@ -2855,61 +2870,55 @@ function chAnimateLegend(row){
   }
   chAnimHandle = requestAnimationFrame(frame);
 }
-function faceComparison(current, previous, lang){
+function faceComparison(rows, lang){
   const en = lang === "en";
-  const title = en ? "What changed since last time?" : "Что изменилось с прошлого раза?";
-  const heading = `<strong>${title}</strong>`;
+  const changed = [], steady = [];
+  for (const row of rows){
+    const {key, before, after, delta, dir} = row;
+    if (before == null || after == null) continue;
+    const legend = chLegendRowForKey(key, lang);
+    const label = en ? row.label_en : row.label;
+    const balance = key === "redShare";
+    const limit = balance ? 0.025 : key === "lucky" ? 0.05 : 2.5;
+    const stable = Math.abs(after - before) < limit;
+    let note;
+    if (balance){
+      note = Math.abs(after - 0.5) < limit
+        ? (en ? "Early and late misses carry about equal weight." : "Вес ранних и поздних промахов примерно одинаков.")
+        : after > 0.5
+          ? (en ? "Early misses carry more weight." : "Ранние промахи весят больше.")
+          : (en ? "Late misses carry more weight." : "Поздние промахи весят больше.");
+    } else if (stable){
+      note = en ? "About the same." : "Примерно без изменений.";
+    } else if (key.endsWith("Rms")){
+      note = after < before
+        ? (en ? "Closer to three seconds." : "Ближе к трём секундам.")
+        : (en ? "Farther from three seconds." : "Дальше от трёх секунд.");
+    } else if (key.endsWith("Spread")){
+      note = after < before
+        ? (en ? "Misses became more consistent." : "Промахи стали ровнее.")
+        : (en ? "Misses became more variable." : "Разброс промахов вырос.");
+    } else {
+      note = after > before ? (en ? "Rose." : "Вырос.") : (en ? "Fell." : "Снизился.");
+    }
+    const values = `${fmtVal(key, before)}→${fmtVal(key, after)}`;
+    const change = stable ? "≈" : !balance && before !== 0 && delta != null ? pctLabel(delta) : "";
+    const chip = `<span class="inline-chip ${stable ? "flat" : dir}">${change} <span class="chip-vals">(${values})</span></span>`;
+    const name = `<b class="metric-name" data-tip="${legend.desc}">${label}</b>`;
+    const demo = `<span class="feature-icon" data-key="${key}" data-tip="${legend.desc}" role="button" tabindex="0">🙂</span>`;
+    (stable ? steady : changed).push(`<p>${chip}${name} ${note} ${demo}</p>`);
+  }
+  if (!changed.length && !steady.length){
+    return en ? "<p>Not enough history to compare these periods.</p>" : "<p>Пока мало данных для сравнения периодов.</p>";
+  }
+  const title = en ? "Here's how you're doing:" : "Вот как вы справляетесь:";
+  const steadyTitle = en ? "Holding steady" : "Держится стабильно";
   const note = en
     ? "Next time you press STOP, see if you can tell whether you were early or late before the number appears."
     : "В следующий раз попробуй после СТОП угадать, раньше ты остановился или позже, пока не увидишь число.";
-  const help = CH_LEGEND[lang].map(row =>
-    `<p><button type="button" class="table-show-btn feature-hint" data-key="${row.metricKeys[0]}">${row.desc}</button></p>`
-  ).join("") + (en
-    ? "<p>Earrings link up repeated misses. A ring marks a twin, a square link marks a neighbor. Red is early, blue is late.</p>"
-    : "<p>Серьги образуют цепочки повторяющихся промахов. Кольцо — близнец, квадратное звено — сосед. Красные — ранние, синие — поздние.</p>");
-  if (!current || !previous) return help;
-
-  const change = (key, step) => {
-    if (current[key] == null || previous[key] == null) return null;
-    const delta = current[key] - previous[key];
-    return Math.sign(delta) * Math.round(Math.abs(delta) / step);
-  };
-  const precision = [
-    ["earlyRms", "Early misses", "Ранние промахи", "were closer to three", "were farther from three", "стали ближе к трём секундам", "стали дальше от трёх секунд"],
-    ["lateRms", "Late misses", "Поздние промахи", "were closer to three", "were farther from three", "стали ближе к трём секундам", "стали дальше от трёх секунд"],
-    ["earlySpread", "Early misses", "Ранние промахи", "became more consistent", "became less consistent", "стали ровнее", "стали менее ровными"],
-    ["lateSpread", "Late misses", "Поздние промахи", "became more consistent", "became less consistent", "стали ровнее", "стали менее ровными"]
-  ].flatMap(([key, enSide, ruSide, enDown, enUp, ruDown, ruUp]) => {
-    const delta = change(key, 5);
-    if (!delta) return [];
-    return [en ? `${enSide} ${delta < 0 ? enDown : enUp}.` : `${ruSide} ${delta < 0 ? ruDown : ruUp}.`];
-  });
-  let balance = "";
-  if (current.redShare != null && previous.redShare != null){
-    const side = current.redShare - 0.5;
-    const prior = previous.redShare - 0.5;
-    if (Math.abs(side) < 0.025){
-      balance = en ? "The nose is straight or nearly straight. Early and late misses carry about equal weight."
-        : "Нос прямой или почти прямой. Вес ранних и поздних промахов примерно одинаков.";
-    } else if (Math.round((side - prior) / 0.05)){
-      const early = side > 0;
-      balance = en ? `The nose leans toward ${early ? "early" : "late"} misses, which account for more of your total error.`
-        : `Нос наклонён в сторону ${early ? "ранних" : "поздних"} промахов. На них приходится бо́льшая часть ошибки.`;
-    }
-  }
-  const luck = change("lucky", 0.1);
-  const mouth = luck > 0 ? (en ? "Your Luck Index rose." : "Индекс удачи вырос.")
-    : luck < 0 ? (en ? "Your Luck Index fell." : "Индекс удачи снизился.") : "";
-  if (balance && current.redShare != null && previous.redShare != null
-      && Math.abs(previous.redShare - 0.5) - Math.abs(current.redShare - 0.5) >= 0.025){
-    balance += en ? " The gap narrowed." : " Разница стала меньше.";
-  }
-  const comparison = [...precision, balance, mouth].filter(Boolean).join(" ");
-  const canCompare = FACE_GUIDE.some(({key}) => current[key] != null && previous[key] != null);
-  const summary = comparison || (canCompare
-    ? (en ? "Your timing looked much the same." : "Результаты двух периодов примерно одинаковы.")
-    : (en ? "There isn’t enough data to compare yet." : "Пока мало данных для сравнения."));
-  return `${heading}<p>${summary}</p><p>${note}</p><details><summary>${en ? "How to read the face" : "Как читать лицо"}</summary>${help}</details>`;
+  return (changed.length ? `<h4>${title}</h4>${changed.join("")}` : "")
+    + (steady.length ? `<h4>${steadyTitle}</h4>${steady.join("")}` : "")
+    + `<p>${note}</p>`;
 }
 
 function render(){
@@ -2927,8 +2936,6 @@ function render(){
   const accOrd = ACC_ORD[player.acc];
   const mA = attsA.length ? metricsFor(attsA, accOrd) : null;
   const mB = attsB.length ? metricsFor(attsB, accOrd) : null;
-  const historicalDist = historicalDistribution(player.attempts, accOrd);
-
   const buildRow = m => {
     const before = mB ? mB[m.key] : null;
     const after = mA ? mA[m.key] : null;
@@ -2941,7 +2948,7 @@ function render(){
   const rows = FACE_GUIDE.map(buildRow);
   const scopeAfter = describeSelection("A", state.lang);
   const scopeBefore = describeSelection("B", state.lang);
-  document.getElementById("narrativeText").innerHTML = faceComparison(mA, mB, state.lang);
+  document.getElementById("narrativeText").innerHTML = faceComparison(rows, state.lang);
   const scaleMax = {};
   chCancelAnim(); // about to replace the SVG nodes any running sweep is animating
   document.getElementById("faces").innerHTML = buildFaces(mB, mA, state.lang, scopeBefore, scopeAfter, scaleMax);
