@@ -2037,6 +2037,21 @@ function facePositions(m){
   };
 }
 
+function faceHighlights(metrics){
+  const actual = facePositions(metrics);
+  const scores = {
+    browL: metrics.earlyRms == null ? -1 : 1 - actual.brow[0],
+    browR: metrics.lateRms == null ? -1 : 1 - actual.brow[1],
+    eyeL: metrics.earlySpread == null ? -1 : 1 - actual.eyeOpen[0],
+    eyeR: metrics.lateSpread == null ? -1 : 1 - actual.eyeOpen[1],
+    noseTilt: metrics.redShare == null ? -1 : 1 - 2 * Math.abs(actual.noseTilt[0] - 0.5),
+    mouth: actual.smile[0]
+  };
+  return Object.fromEntries(Object.entries(scores)
+    .filter(([, score]) => score >= 0).sort((a, b) => b[1] - a[1])
+    .slice(0, 3).map(([feature]) => [feature, true]));
+}
+
 function chFaceParamsAt(set_, before, after, override){
   const positions = facePositions(set_);
   if (override?.symmetric) positions[override.symmetric[0]] = [override.nL, override.nR];
@@ -2049,18 +2064,7 @@ function chFaceParamsAt(set_, before, after, override){
   // Same shallow angle at either end, with a level brow at the midpoint.
   const browHalf = 14;
   const browRise = 2 * browHalf * Math.tan(18 * Math.PI / 180);
-  const actual = facePositions(set_);
-  const scores = {
-    browL: set_.earlyRms == null ? -1 : 1 - actual.brow[0],
-    browR: set_.lateRms == null ? -1 : 1 - actual.brow[1],
-    eyeL: set_.earlySpread == null ? -1 : 1 - actual.eyeOpen[0],
-    eyeR: set_.lateSpread == null ? -1 : 1 - actual.eyeOpen[1],
-    noseTilt: set_.redShare == null ? -1 : 1 - 2 * Math.abs(actual.noseTilt[0] - 0.5),
-    mouth: actual.smile[0]
-  };
-  const optimal = Object.fromEntries(Object.entries(scores)
-    .filter(([, score]) => score >= 0).sort((a, b) => b[1] - a[1])
-    .slice(0, 3).map(([feature]) => [feature, true]));
+  const optimal = faceHighlights(set_);
   return {
     optimal,
     dropL: (2 * browL - 1) * browRise, dropR: (2 * browR - 1) * browRise,
@@ -2792,7 +2796,7 @@ function chAnimateLegend(row){
   }
   chAnimHandle = requestAnimationFrame(frame);
 }
-function faceComparison(rows, lang){
+function faceComparison(rows, lang, current, previous){
   const en = lang === "en";
   const lines = [];
   for (const row of rows){
@@ -2834,16 +2838,29 @@ function faceComparison(rows, lang){
   const summary = lines.join("") || (en
     ? "<p>Not enough history to compare these periods.</p>"
     : "<p>Пока мало данных для сравнения периодов.</p>");
+  const highlightKeys = {
+    browL:"earlyRms", browR:"lateRms", eyeL:"earlySpread",
+    eyeR:"lateSpread", noseTilt:"redShare", mouth:"lucky"
+  };
+  const highlights = [[current, en ? "Current period" : "Текущий период"],
+                      [previous, en ? "Comparison period" : "Период сравнения"]]
+    .filter(([metrics]) => metrics)
+    .map(([metrics, label]) => {
+      const selected = Object.keys(faceHighlights(metrics)).map(feature => highlightKeys[feature]);
+      const values = rows.filter(row => selected.includes(row.key))
+        .map(row => `${en ? row.label_en : row.label} — ${fmtVal(row.key, metrics[row.key])}`);
+      return values.length ? `<p><strong>${label}</strong> — ${values.join("; ")}.</p>` : "";
+    }).join("");
   const green = en
-    ? "On each face, green marks up to three traits closest to their best values: smaller misses, less spread, more even balance or a higher Luck Index. A green badge marks an improvement over the previous period."
-    : "На каждом лице зелёным выделено до трёх черт, чьи показатели ближе всего к лучшим значениям: меньшая ошибка, меньший разброс, более ровный баланс или более высокий индекс удачи. Зелёная плашка означает улучшение относительно прошлого периода.";
+    ? "Up to three traits closest to their best values are green on each face. A green badge marks improvement over the comparison period."
+    : "На каждом лице зеленеют до трёх черт, ближайших к своим лучшим значениям. Зелёная плашка означает улучшение относительно периода сравнения.";
   const earrings = en
     ? "Earrings: green rings are twins, gold links are neighbors. Left is early, right is late."
     : "Серьги: зелёные кольца — близнецы, золотистые звенья — соседи. Слева ранние промахи, справа поздние.";
   const note = en
     ? "Next time you press STOP, see if you can tell whether you were early or late before the number appears."
     : "В следующий раз попробуй после СТОП угадать, раньше ты остановился или позже, пока не увидишь число.";
-  return `<h4>${title}</h4>${summary}<p>${green}</p><p>${earrings}</p><p>${note}</p>`;
+  return `<h4>${title}</h4>${summary}<p>${green}</p>${highlights}<p>${earrings}</p><p>${note}</p>`;
 }
 
 function render(){
@@ -2873,7 +2890,7 @@ function render(){
   const rows = FACE_GUIDE.map(buildRow);
   const scopeAfter = describeSelection("A", state.lang);
   const scopeBefore = describeSelection("B", state.lang);
-  document.getElementById("narrativeText").innerHTML = faceComparison(rows, state.lang);
+  document.getElementById("narrativeText").innerHTML = faceComparison(rows, state.lang, mA, mB);
   const scaleMax = {};
   chCancelAnim(); // about to replace the SVG nodes any running sweep is animating
   document.getElementById("faces").innerHTML = buildFaces(mB, mA, state.lang, scopeBefore, scopeAfter, scaleMax);
