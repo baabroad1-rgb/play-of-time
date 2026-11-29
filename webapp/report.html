@@ -1098,11 +1098,6 @@ function metricsFor(attempts, accOrd){
   const lateMisses = errs.filter(e => e > 0);
   const sum = xs => xs.reduce((total, x) => total + x, 0);
   const rms = xs => xs.length ? Math.sqrt(sum(xs.map(x => x*x)) / xs.length) : null;
-  const spread = xs => {
-    if (xs.length < 2) return null;
-    const mean = sum(xs) / xs.length;
-    return Math.sqrt(sum(xs.map(x => (x - mean)**2)) / xs.length);
-  };
   const earlyWeight = sum(earlyMisses), lateWeight = sum(lateMisses);
   const redShare = earlyWeight + lateWeight ? earlyWeight / (earlyWeight + lateWeight) : null;
   const earrings = {early:[], late:[]};
@@ -1118,7 +1113,8 @@ function metricsFor(attempts, accOrd){
     }
   });
   return {n, earlyRms:rms(earlyMisses), lateRms:rms(lateMisses),
-    earlySpread:spread(earlyMisses), lateSpread:spread(lateMisses), redShare, earrings,
+    earlyGeom:earlyMisses.length ? geomMean(earlyMisses) : null,
+    lateGeom:lateMisses.length ? geomMean(lateMisses) : null, redShare, earrings,
     early, late, earlyMode, lateMode, earlyShare, lateShare, earlyCV, lateCV, earlyTail, lateTail, hit, lucky, focus, consist, gcv, eff};
 }
 
@@ -2031,7 +2027,7 @@ function faceScale(value, ceiling){
 function facePositions(m){
   return {
     brow: [faceScale(m.earlyRms, 500), faceScale(m.lateRms, 500)],
-    eyeOpen: [faceScale(m.earlySpread, 150), faceScale(m.lateSpread, 150)],
+    eyeOpen: [faceScale(m.earlyGeom, 150), faceScale(m.lateGeom, 150)],
     noseTilt: [1 - (m.redShare ?? 0.5)],
     smile: [faceScale(m.lucky, 3)]
   };
@@ -2042,8 +2038,8 @@ function faceHighlights(metrics){
   const scores = {
     browL: metrics.earlyRms == null ? -1 : 1 - actual.brow[0],
     browR: metrics.lateRms == null ? -1 : 1 - actual.brow[1],
-    eyeL: metrics.earlySpread == null ? -1 : 1 - actual.eyeOpen[0],
-    eyeR: metrics.lateSpread == null ? -1 : 1 - actual.eyeOpen[1],
+    eyeL: metrics.earlyGeom == null ? -1 : 1 - actual.eyeOpen[0],
+    eyeR: metrics.lateGeom == null ? -1 : 1 - actual.eyeOpen[1],
     noseTilt: metrics.redShare == null ? -1 : 1 - 2 * Math.abs(actual.noseTilt[0] - 0.5),
     mouth: actual.smile[0]
   };
@@ -2282,8 +2278,8 @@ function chFaceSvg(p, cx, faceId, opts){
 const FACE_GUIDE = [
   {key:"earlyRms", label:"Ранние промахи", label_en:"Early miss size", favorable:"down"},
   {key:"lateRms", label:"Поздние промахи", label_en:"Late miss size", favorable:"down"},
-  {key:"earlySpread", label:"Разброс ранних", label_en:"Early spread", favorable:"down"},
-  {key:"lateSpread", label:"Разброс поздних", label_en:"Late spread", favorable:"down"},
+  {key:"earlyGeom", label:"Среднее геометрическое ранних промахов", label_en:"Early geometric mean", favorable:"down"},
+  {key:"lateGeom", label:"Среднее геометрическое поздних промахов", label_en:"Late geometric mean", favorable:"down"},
   {key:"redShare", label:"Доля ранних ошибок", label_en:"Early share of error weight", favorable:"balance"},
   {key:"lucky", label:"Индекс удачи", label_en:"Luck Index", favorable:"up"}
 ];
@@ -2293,9 +2289,9 @@ const CH_LEGEND = {en:[], ru:[]};
   ["brow", {symmetric:["brow"]}, ["earlyRms","lateRms"],
    "The closer your misses are to three, the higher the brow rises. Left is early, right is late.",
    "Чем ближе промахи к трём секундам, тем выше бровь. Слева ранние, справа поздние."],
-  ["eyeOpen", {symmetric:["eyeOpen"]}, ["earlySpread","lateSpread"],
-   "The more consistent your misses, the wider the eye. Left is early, right is late.",
-   "Чем ровнее промахи, тем шире открыт глаз. Слева ранние, справа поздние."],
+  ["eyeOpen", {symmetric:["eyeOpen"]}, ["earlyGeom","lateGeom"],
+   "The smaller the geometric mean of misses, the wider the eye. Left is early (red), right is late (blue).",
+   "Чем меньше среднее геометрическое промахов, тем шире открыт глаз. Слева красная зона ранних промахов, справа синяя зона поздних."],
   ["noseTilt", {feature:"noseTilt"}, ["redShare"],
    "The nose is symmetric at equal error weight. It curves more as one side outweighs the other.",
    "При равном весе промахов нос симметричен. Чем больше перевес одной стороны, тем сильнее нос изгибается в её сторону."],
@@ -2315,8 +2311,8 @@ const CH_EXTRA_LABELS = {
   lateMode:   {ru:"Мода поздних ошибок", en:"Mode of late misses"},
   earlyShare: {ru:"Как часто рано", en:"How often early"},
   lateShare:  {ru:"Как часто поздно", en:"How often late"},
-  earlyCV:    {ru:"Разброс ранних ошибок", en:"Spread of early misses"},
-  lateCV:     {ru:"Разброс поздних ошибок", en:"Spread of late misses"},
+  earlyCV:    {ru:"Среднее геометрическое ранних промахов ошибок", en:"Spread of early misses"},
+  lateCV:     {ru:"Среднее геометрическое поздних промахов ошибок", en:"Spread of late misses"},
   earlyTail:  {ru:"Худший ранний промах", en:"Worst early miss"},
   lateTail:   {ru:"Худший поздний промах", en:"Worst late miss"},
 };
@@ -2833,14 +2829,10 @@ function faceComparison(rows, lang, current, previous){
           : (en ? "Late misses carry more weight." : "Поздние промахи весят больше.");
     } else if (stable){
       note = en ? "About the same." : "Примерно без изменений.";
-    } else if (key.endsWith("Rms")){
+    } else if (key.endsWith("Rms") || key.endsWith("Geom")){
       note = after < before
         ? (en ? "Closer to three seconds." : "Ближе к трём секундам.")
         : (en ? "Farther from three seconds." : "Дальше от трёх секунд.");
-    } else if (key.endsWith("Spread")){
-      note = after < before
-        ? (en ? "Misses became more consistent." : "Промахи стали ровнее.")
-        : (en ? "Misses became more variable." : "Разброс промахов вырос.");
     } else {
       note = after > before ? (en ? "Rose." : "Вырос.") : (en ? "Fell." : "Снизился.");
     }
@@ -2856,8 +2848,8 @@ function faceComparison(rows, lang, current, previous){
     ? "<p>Not enough history to compare these periods.</p>"
     : "<p>Пока мало данных для сравнения периодов.</p>");
   const highlightKeys = {
-    browL:"earlyRms", browR:"lateRms", eyeL:"earlySpread",
-    eyeR:"lateSpread", noseTilt:"redShare", mouth:"lucky"
+    browL:"earlyRms", browR:"lateRms", eyeL:"earlyGeom",
+    eyeR:"lateGeom", noseTilt:"redShare", mouth:"lucky"
   };
   const highlights = [[current, en ? "Current period" : "Текущий период"],
                       [previous, en ? "Comparison period" : "Период сравнения"]]
