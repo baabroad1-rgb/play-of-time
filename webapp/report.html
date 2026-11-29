@@ -2020,14 +2020,14 @@ function chSimple(cfg, set_, before, after){
 // top-3% (Alex 2026-09-18: "сделай так чтобы зеленела при 3%").
 const CH_OPTIMAL_THRESHOLD = 0.97;
 
-function faceScale(value, ceiling){
-  return value == null ? 0.5 : Math.max(0, Math.min(1, value / ceiling));
+function faceScale(value, ceiling, floor = 0){
+  return value == null ? 0.5 : Math.max(0, Math.min(1, (value - floor) / (ceiling - floor)));
 }
 
 function facePositions(m){
   return {
     brow: [faceScale(m.earlyRms, 500), faceScale(m.lateRms, 500)],
-    eyeOpen: [faceScale(m.earlyGeom, 150), faceScale(m.lateGeom, 150)],
+    eyeOpen: [faceScale(m.earlyGeom, 99, 3), faceScale(m.lateGeom, 99, 3)],
     noseTilt: [1 - (m.redShare ?? 0.5)],
     smile: [faceScale(m.lucky, 3)]
   };
@@ -2064,8 +2064,8 @@ function chFaceParamsAt(set_, before, after, override){
   return {
     optimal,
     dropL: (2 * browL - 1) * browRise, dropR: (2 * browR - 1) * browRise,
-    openL: 11 - 8 * eyeL, openR: 11 - 8 * eyeR,
-    eyeRxL: 13, eyeRxR: 13, eyeDx: 23, browDx: 23, browHalf,
+    openL: 11 - 10 * eyeL, openR: 11 - 10 * eyeR,
+    eyeRxL: 13 - 12 * eyeL, eyeRxR: 13 - 12 * eyeR, eyeDx: 23, browDx: 23, browHalf,
     noseTilt: (2 * nose - 1) * 20,
     headW: 62, headH: 80, pupilRadL: 3.5, pupilRadR: 3.5,
     earrings: set_.earrings,
@@ -2290,8 +2290,8 @@ const CH_LEGEND = {en:[], ru:[]};
    "The closer your misses are to three, the higher the brow rises. Left is early, right is late.",
    "Чем ближе промахи к трём секундам, тем выше бровь. Слева ранние, справа поздние."],
   ["eyeOpen", {symmetric:["eyeOpen"]}, ["earlyGeom","lateGeom"],
-   "The smaller the geometric mean of misses, the wider the eye. Left is early (red), right is late (blue).",
-   "Чем меньше среднее геометрическое промахов, тем шире открыт глаз. Слева красная зона ранних промахов, справа синяя зона поздних."],
+   "At a geometric mean deviation of 3 ms or less, the eye is fully open. At 99 ms or more, it is a dot. Left is early (red), right is late (blue).",
+   "При среднем геометрическом отклонении до 3 мс включительно глаз раскрыт полностью, при 99 мс и больше — точка. Слева красная зона ранних промахов, справа синяя зона поздних."],
   ["noseTilt", {feature:"noseTilt"}, ["redShare"],
    "The nose is symmetric at equal error weight. It curves more as one side outweighs the other.",
    "При равном весе промахов нос симметричен. Чем больше перевес одной стороны, тем сильнее нос изгибается в её сторону."],
