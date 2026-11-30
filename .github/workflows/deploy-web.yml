@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected=$(git show c6f4add:webapp/report.html | sha256sum)
+          expected="7742bb4fda6a2d955e52d09371fb6eb935f2992d5b635c0a2b938ea5c5fcca1c  -"
           actual=$(sha256sum < webapp/report.html)
           test "$actual" = "$expected"
           command -v lftp >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq lftp; }
