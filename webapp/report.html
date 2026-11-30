@@ -1097,7 +1097,11 @@ function metricsFor(attempts, accOrd){
   const earlyMisses = errs.filter(e => e < 0).map(e => -e);
   const lateMisses = errs.filter(e => e > 0);
   const sum = xs => xs.reduce((total, x) => total + x, 0);
-  const rms = xs => xs.length ? Math.sqrt(sum(xs.map(x => x*x)) / xs.length) : null;
+  const variance = xs => {
+    if (xs.length < 2) return null;
+    const mean = sum(xs) / xs.length;
+    return sum(xs.map(x => (x - mean) ** 2)) / xs.length;
+  };
   const earlyWeight = sum(earlyMisses), lateWeight = sum(lateMisses);
   const redShare = earlyWeight + lateWeight ? earlyWeight / (earlyWeight + lateWeight) : null;
   const earrings = {early:[], late:[]};
@@ -1112,7 +1116,7 @@ function metricsFor(attempts, accOrd){
       if (difference <= 1) earrings[current < 0 ? "early" : "late"].push(difference === 0 ? "twin" : "neighbor");
     }
   });
-  return {n, earlyRms:rms(earlyMisses), lateRms:rms(lateMisses),
+  return {n, earlyVariance:variance(earlyMisses), lateVariance:variance(lateMisses),
     earlyGeom:earlyMisses.length ? geomMean(earlyMisses) : null,
     lateGeom:lateMisses.length ? geomMean(lateMisses) : null, redShare, earrings,
     early, late, earlyMode, lateMode, earlyShare, lateShare, earlyCV, lateCV, earlyTail, lateTail, hit, lucky, focus, consist, gcv, eff};
@@ -2026,7 +2030,7 @@ function faceScale(value, ceiling, floor = 0){
 
 function facePositions(m){
   return {
-    brow: [faceScale(m.earlyRms, 500), faceScale(m.lateRms, 500)],
+    brow: [faceScale(m.earlyVariance, 250000), faceScale(m.lateVariance, 250000)],
     eyeOpen: [faceScale(m.earlyGeom, 99, 3), faceScale(m.lateGeom, 99, 3)],
     noseTilt: [1 - (m.redShare ?? 0.5)],
     smile: [faceScale(m.lucky, 3)]
@@ -2036,8 +2040,8 @@ function facePositions(m){
 function faceHighlights(metrics){
   const actual = facePositions(metrics);
   const scores = {
-    browL: metrics.earlyRms == null ? -1 : 1 - actual.brow[0],
-    browR: metrics.lateRms == null ? -1 : 1 - actual.brow[1],
+    browL: metrics.earlyVariance == null ? -1 : 1 - actual.brow[0],
+    browR: metrics.lateVariance == null ? -1 : 1 - actual.brow[1],
     eyeL: metrics.earlyGeom == null ? -1 : 1 - actual.eyeOpen[0],
     eyeR: metrics.lateGeom == null ? -1 : 1 - actual.eyeOpen[1],
     noseTilt: metrics.redShare == null ? -1 : 1 - 2 * Math.abs(actual.noseTilt[0] - 0.5),
@@ -2276,8 +2280,8 @@ function chFaceSvg(p, cx, faceId, opts){
 //     the separate squint/openness row right above it — reworded to avoid
 //     implying they're the same dimension.
 const FACE_GUIDE = [
-  {key:"earlyRms", label:"Ранние промахи", label_en:"Early miss size", favorable:"down"},
-  {key:"lateRms", label:"Поздние промахи", label_en:"Late miss size", favorable:"down"},
+  {key:"earlyVariance", label:"Дисперсия ранних промахов", label_en:"Early miss variance", favorable:"down"},
+  {key:"lateVariance", label:"Дисперсия поздних промахов", label_en:"Late miss variance", favorable:"down"},
   {key:"earlyGeom", label:"Среднее геометрическое ранних промахов", label_en:"Early geometric mean", favorable:"down"},
   {key:"lateGeom", label:"Среднее геометрическое поздних промахов", label_en:"Late geometric mean", favorable:"down"},
   {key:"redShare", label:"Доля ранних ошибок", label_en:"Early share of error weight", favorable:"balance"},
@@ -2286,9 +2290,9 @@ const FACE_GUIDE = [
 
 const CH_LEGEND = {en:[], ru:[]};
 [
-  ["brow", {symmetric:["brow"]}, ["earlyRms","lateRms"],
-   "The closer your misses are to three, the higher the brow rises. Left is early, right is late.",
-   "Чем ближе промахи к трём секундам, тем выше бровь. Слева ранние, справа поздние."],
+  ["brow", {symmetric:["brow"]}, ["earlyVariance","lateVariance"],
+   "The less your misses vary in size, the higher the brow rises. Left is early, right is late.",
+   "Чем меньше дисперсия промахов, тем выше бровь. Слева ранние, справа поздние."],
   ["eyeOpen", {symmetric:["eyeOpen"]}, ["earlyGeom","lateGeom"],
    "At a geometric mean deviation of 3 ms or less, the eye is fully open. At 99 ms or more, it is a dot. Left is early (red), right is late (blue).",
    "При среднем геометрическом отклонении до 3 мс включительно глаз раскрыт полностью, при 99 мс и больше — точка. Слева красная зона ранних промахов, справа синяя зона поздних."],
@@ -2829,7 +2833,11 @@ function faceComparison(rows, lang, current, previous){
           : (en ? "Late misses carry more weight." : "Поздние промахи весят больше.");
     } else if (stable){
       note = en ? "About the same." : "Примерно без изменений.";
-    } else if (key.endsWith("Rms") || key.endsWith("Geom")){
+    } else if (key.endsWith("Variance")){
+      note = after < before
+        ? (en ? "Misses varied less in size." : "Промахи стали ровнее по величине.")
+        : (en ? "Misses varied more in size." : "Разброс величины промахов вырос.");
+    } else if (key.endsWith("Geom")){
       note = after < before
         ? (en ? "Closer to three seconds." : "Ближе к трём секундам.")
         : (en ? "Farther from three seconds." : "Дальше от трёх секунд.");
@@ -2848,7 +2856,7 @@ function faceComparison(rows, lang, current, previous){
     ? "<p>Not enough history to compare these periods.</p>"
     : "<p>Пока мало данных для сравнения периодов.</p>");
   const highlightKeys = {
-    browL:"earlyRms", browR:"lateRms", eyeL:"earlyGeom",
+    browL:"earlyVariance", browR:"lateVariance", eyeL:"earlyGeom",
     eyeR:"lateGeom", noseTilt:"redShare", mouth:"lucky"
   };
   const highlights = [[current, en ? "Current period" : "Текущий период"],
@@ -2930,6 +2938,7 @@ function fmtVal(key, v){
   if (v===null || v===undefined) return t().na;
   if (key==="hit" || key==="focus" || key==="consist" || key==="eff") return v.toFixed(1)+"%";
   if (key==="lucky") return v.toFixed(2)+"×";
+  if (key.endsWith("Variance")) return v.toFixed(1) + (state.lang === "en" ? " ms²" : " мс²");
   // gcv/earlyCV/lateCV are all the same geometric-CV formula (already a
   // percentage, see metricsFor()) — earlyShare/lateShare are a plain 0..1
   // fraction that needs ×100 first. Both were falling through to the "ms"
