@@ -533,24 +533,7 @@ class RivalEngine(
     suspend fun reportJson(): String = mutex.withLock {
         withContext(Dispatchers.IO) {
             runCatching {
-                val all = rivalDb.tryDao().getAllAttempts()
-                val acc = all.maxByOrNull { it.startTime }?.accuracy
-                val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
-                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-                val aim = aimMs()
-                val counters = HashMap<Int, Int>()
-                val rows = org.json.JSONArray()
-                all.filter { it.accuracy == acc }
-                    .sortedWith(compareBy({ it.sessionId }, { it.startTime }))
-                    .forEach { t ->
-                        val n = (counters[t.sessionId] ?: 0) + 1
-                        counters[t.sessionId] = n
-                        rows.put(JSONObject().put("t", iso.format(java.util.Date(t.startTime)))
-                            .put("s", t.sessionId).put("n", n).put("e", t.endTime - t.startTime - aim))
-                    }
-                JSONObject().put("ok", true).put("displayName", NAME)
-                    .put("acc", when (acc) { 1 -> "ds"; 2 -> "cs"; 3 -> "ms"; else -> null })
-                    .put("attempts", rows).toString()
+                online.playoftime.ui_lib.faceReportJson(rivalDb.tryDao().getAllAttempts(), aimMs(), NAME)
             }.getOrDefault("""{"ok":true,"attempts":[]}""")
         }
     }

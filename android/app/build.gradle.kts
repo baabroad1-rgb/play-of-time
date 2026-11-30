@@ -43,7 +43,18 @@ val readVersionBase: String = versionProps.getProperty("versionBase") ?: "0.10"
 val readVersionPatch: Int = (versionProps.getProperty("versionPatch") ?: "0").toInt()
 val readVersionName: String = "$readVersionBase.${"%02d".format(readVersionPatch)}"
 
+val faceReportAssets = layout.buildDirectory.dir("generated/assets/faceReport")
+val copyFaceReport = tasks.register<Sync>("copyFaceReport") {
+    from(rootProject.file("../webapp/report.html"))
+    into(faceReportAssets)
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(copyFaceReport)
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(faceReportAssets)
     namespace = "online.playoftime"
     compileSdk = 36
 
