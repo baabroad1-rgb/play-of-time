@@ -43,18 +43,30 @@ val readVersionBase: String = versionProps.getProperty("versionBase") ?: "0.10"
 val readVersionPatch: Int = (versionProps.getProperty("versionPatch") ?: "0").toInt()
 val readVersionName: String = "$readVersionBase.${"%02d".format(readVersionPatch)}"
 
-val faceReportAssets = layout.buildDirectory.dir("generated/assets/faceReport")
-val copyFaceReport = tasks.register<Sync>("copyFaceReport") {
-    from(rootProject.file("../webapp/report.html"))
-    into(faceReportAssets)
+abstract class PackageFaceReport : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val report: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun packageReport() {
+        report.get().asFile.copyTo(outputDirectory.file("report.html").get().asFile, overwrite = true)
+    }
 }
 
-tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn(copyFaceReport)
+androidComponents.onVariants { variant ->
+    val taskName = "package" + variant.name.replaceFirstChar { it.uppercaseChar() } + "FaceReport"
+    val source = rootProject.layout.projectDirectory.file("../webapp/report.html")
+    val packageReport = tasks.register<PackageFaceReport>(taskName) {
+        report.set(source)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(packageReport, PackageFaceReport::outputDirectory)
 }
 
 android {
-    sourceSets.getByName("main").assets.srcDir(faceReportAssets)
     namespace = "online.playoftime"
     compileSdk = 36
 
