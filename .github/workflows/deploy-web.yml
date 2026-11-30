@@ -29,9 +29,13 @@ jobs:
           L "put webapp/report.html -o $temp; get $temp -o /tmp/report-roundtrip.html"
           cmp webapp/report.html /tmp/report-roundtrip.html
           backup="report.html.${GITHUB_RUN_ID}.bak"
-          L "mv report.html $backup"
+          backed_up=false
+          if L "cls -1" | grep -qx report.html; then
+            L "mv report.html $backup"
+            backed_up=true
+          fi
           if ! L "mv $temp report.html"; then
-            L "mv $backup report.html"
+            if "$backed_up"; then L "mv $backup report.html"; fi
             exit 1
           fi
           curl -fsSL --retry 3 --max-time 15 "https://playoftime.online/report.html?verify=$GITHUB_RUN_ID" -o /tmp/report-live.html
