@@ -1,288 +1,52 @@
-name: Собрать APK и выложить
-
-# Срабатывает, когда меняется код в android/ и это попадает в main.
-# Можно запустить руками: вкладка Actions -> этот workflow -> Run workflow
-# (работает с телефона).
-#
-# Что делает:
-#   1. собирает debug-APK (подпись не нужна, ключ в GitHub не хранится);
-#   2. возвращает в репозиторий увеличенный номер версии, чтобы нумерация
-#      не сбрасывалась от сборки к сборке;
-#   3. кладёт APK на хостинг в downloads/, удалив предыдущий — так решил
-#      Алекс 22.09.2026: в папке всегда ровно один APK;
-#   4. заводит релиз на GitHub с тем же файлом — архив версий, чтобы можно
-#      было вернуться к любой прошлой сборке.
-
+name: Выложить проверенный APK 15.71
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'android/**'
-      # Правки документации сборку НЕ запускают (Alex 2026-09-29: «ок»).
-      # 28.09 правка одного лишь android/CLAUDE.md собрала и выложила
-      # игрокам версию 15.08, в которой нет ни строчки кода: номер съеден
-      # впустую, людям предложено обновление ни за чем.
-      # Восклицательный знак — это отрицание пути, а не отдельный список:
-      # paths и paths-ignore в одном триггере GitHub не разрешает, порядок
-      # строк важен, каждая следующая переопределяет предыдущие. Пуш, где
-      # рядом с .md есть хоть один файл кода, соберётся как обычно.
-      - '!android/**/*.md'
-      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
-    inputs:
-      publish_to_site:
-        description: 'Класть APK на сайт (снять для служебных сборок)'
-        type: boolean
-        default: true
-      dest_dir:
-        description: 'Папка на сайте: /downloads/next для нового приложения, /downloads для мостового'
-        type: string
-        default: '/downloads/next'
-
 concurrency:
   group: build-apk
   cancel-in-progress: false
-
 permissions:
-  contents: write
-
+  actions: read
+  contents: read
 jobs:
-  build:
+  publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v5
         with:
-          # нужен токен с правом записи, чтобы вернуть номер версии в репозиторий
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # Образ runner'а урезанный: нет unzip, нет yes, нет даже /bin/sh —
-      # поэтому ни android-actions/setup-android, ни sdkmanager (это sh-скрипт)
-      # тут не работают. Пользуемся тем, что уже лежит в $ANDROID_HOME,
-      # а лицензии кладём файлами напрямую.
-      - name: Что есть в окружении
-        shell: bash
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          for t in sh bash unzip yes sudo apt-get curl java; do
-            printf '%-10s %s\n' "$t" "$(command -v $t || echo НЕТ)"
-          done
-          echo "--- platforms:";    ls "$ANDROID_HOME/platforms"    2>/dev/null || echo нет
-          echo "--- build-tools:";  ls "$ANDROID_HOME/build-tools"  2>/dev/null || echo нет
-          echo "--- licenses:";     ls "$ANDROID_HOME/licenses"     2>/dev/null || echo нет
-
-      - name: Принять лицензии Android SDK
-        shell: bash
-        run: |
-          mkdir -p "$ANDROID_HOME/licenses"
-          printf '\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\n' \
-            > "$ANDROID_HOME/licenses/android-sdk-license"
-          printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' \
-            > "$ANDROID_HOME/licenses/android-sdk-preview-license"
-
-      # Debug-сборки подписываются ключом ~/.android/debug.keystore, и он свой
-      # на каждой машине. Если собирать на GitHub с его собственным ключом,
-      # Android отказывается ставить APK поверх установленного с ноутбука:
-      # "App not installed as package conflicts with an existing package".
-      # Поэтому кладём сюда тот же ключ, которым подписывает ноутбук Алекса —
-      # Gradle подхватывает его из этого пути сам, правки build.gradle.kts не нужны.
-      - name: Положить общий debug-ключ подписи
+          name: apk-e9280324818afb4bde54f88f906b81b201ebc729
+          run-id: 46411750233
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Выложить исходный APK и сверить файл по адресу обновления
         shell: bash
         env:
-          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
-        run: |
-          if [ -z "$DEBUG_KEYSTORE_B64" ]; then
-            echo "Секрет DEBUG_KEYSTORE_B64 не задан — сборка будет подписана"
-            echo "случайным ключом GitHub и не встанет поверх установленного APK."
-            exit 1
-          fi
-          mkdir -p "$HOME/.android"
-          # clip.exe в Git Bash добавляет к содержимому переводы строк, а иногда
-          # и невидимые символы — чистим перед декодированием, иначе base64 -d
-          # падает с "invalid input".
-          printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > "$HOME/.android/debug.keystore" || {
-            echo "Не удалось раскодировать DEBUG_KEYSTORE_B64."
-            echo "Длина значения: ${#DEBUG_KEYSTORE_B64} символов."
-            echo "Первые 16 символов: ${DEBUG_KEYSTORE_B64:0:16}"
-            echo "Ожидается одна строка base64 длиной около 3000 символов."
-            exit 1
-          }
-          ls -l "$HOME/.android/debug.keystore"
-          keytool -list -keystore "$HOME/.android/debug.keystore" \
-                  -storepass android -alias androiddebugkey | head -3
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Собрать debug-APK
-        working-directory: android
-        shell: bash
-        # именно `bash ./gradlew`: у скрипта шебанг #!/bin/sh, а sh в образе нет
-        run: bash ./gradlew assembleDebug --no-daemon --stacktrace
-
-      - name: Найти APK и версию
-        id: apk
-        shell: bash
-        run: |
-          APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)
-          if [ -z "$APK" ]; then echo "APK не найден"; exit 1; fi
-          echo "path=$APK"               >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$APK")" >> "$GITHUB_OUTPUT"
-          # версия в имени файла — та, что была ДО автобампа
-          echo "tag=v$(basename "$APK" .apk | sed 's/^play-of-time-v//')" >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
-
-      - name: Чем подписан получившийся APK
-        shell: bash
-        # Проверка, а не украшение: до этого сборка молча подписывалась чужим
-        # ключом, и выяснялось это только на телефоне ошибкой про конфликт
-        # пакетов. Теперь отпечаток видно прямо в логе сборки.
-        run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          echo "apksigner: $APKSIGNER"
-          "$APKSIGNER" verify --print-certs "${{ steps.apk.outputs.path }}" | grep -i "SHA-256\|SHA256" || true
-          echo "--- ожидаемый отпечаток ключа из секрета: ---"
-          keytool -list -v -keystore "$HOME/.android/debug.keystore" \
-                  -storepass android -alias androiddebugkey 2>/dev/null \
-            | grep -i "SHA256:" || true
-
-      # Артефакт — только для удобства: тот же APK уходит в релиз GitHub и на
-      # хостинг ниже. 20.10.2026 сборка упала здесь на «Artifact storage quota
-      # has been hit» — APK собрался, но не выложился и версия не поднялась.
-      # Поэтому шаг не обязательный, а хранится артефакт сутки, чтобы квота
-      # не забивалась старыми APK по 27 МБ.
-      - name: Сохранить APK как артефакт сборки
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: ${{ steps.apk.outputs.name }}
-          path: ${{ steps.apk.outputs.path }}
-          retention-days: 1
-
-      - name: Вернуть увеличенный номер версии в репозиторий
-        shell: bash
-        run: |
-          if git diff --quiet -- android/app/version.properties; then
-            echo "версия не изменилась, коммитить нечего"
-            exit 0
-          fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add android/app/version.properties
-          # [skip ci] обязателен: иначе этот коммит запустит сборку заново, по кругу
-          git commit -m "Автобамп версии после сборки ${{ steps.apk.outputs.tag }} [skip ci]"
-          # Пуш с повтором (27.09.2026). В main пишут два workflow: этот
-          # возвращает номер версии, commit-log.yml обновляет журнал. Они
-          # запускаются от одного и того же пуша одновременно, и тот, кто
-          # успел вторым, получал отказ: ветка уже ушла вперёд. Ошибка
-          # выглядела как падение сборки, хотя APK был уже готов.
-          # Подбираем ушедшие коммиты и пробуем снова.
-          for attempt in 1 2 3; do
-            if git push; then
-              echo "готово с попытки $attempt"
-              exit 0
-            fi
-            echo "пуш отклонён — ветка ушла вперёд, подбираю и пробую снова"
-            git pull --rebase --autostash origin main || exit 1
-            sleep $((attempt * 3))
-          done
-          echo "не удалось отправить после трёх попыток"
-          exit 1
-
-      - name: Положить APK на хостинг в downloads/
-        # Не дольше 50 минут: на медленном канале до Beget (16.11.2026 ~12 КБ/с)
-        # 25 МБ с докачкой идут долго, но шаг не должен висеть бесконечно.
-        timeout-minutes: 50
-        # Служебные сборки (например мостовая версия под старым
-        # идентификатором) не должны подменять приложение на сайте.
-        if: github.event_name != 'workflow_dispatch' || inputs.publish_to_site
-        shell: bash
-        env:
-          FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.LOGIN }}
           FTP_PASSWORD: ${{ secrets.PASSWORD }}
-          APK: ${{ steps.apk.outputs.path }}
         run: |
-          set -o pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq lftp
-          lftp --version | head -1
-
-          # Общие настройки: FTPS разрешаем, но не требуем — если сервер его не
-          # поддерживает, соединение не должно падать целиком.
-          COMMON='set ftp:ssl-allow true; set ftp:ssl-protect-data true; set ssl:verify-certificate no; set net:max-retries 2; set net:timeout 20;'
-
-          # По умолчанию новое приложение кладётся в downloads/next, а по
-          # основному адресу остаётся мостовая версия старого: иначе игрок,
-          # нажавший обновление первым делом, поставит новое раньше, чем у
-          # него окажется старое с отдачей истории, и переедет без прогресса.
-          DEST="${{ inputs.dest_dir || '/downloads/next' }}"
-          echo "папка назначения: $DEST"
-
-          # 15.11.2026: FTP Beget то не подключается вовсе, то подключается, но
-          # зависает на передаче файла — и прежний порядок «удалить старые APK,
-          # потом залить новый» оставил сайт без APK (404). Теперь:
-          #   • основной путь — SFTP (тот же аккаунт), запасной — FTP;
-          #   • каждая попытка ограничена по времени;
-          #   • сначала заливаем новый и проверяем, что он лёг, и только потом
-          #     удаляем прежние APK.
-          # По SFTP путь — относительно домашней папки аккаунта (без ведущего
-          # «/»); перед заливкой проверяем, что в ней есть downloads/.
-          NAME=$(basename "$APK")
-          SFTP_PRE='set sftp:auto-confirm yes; set net:timeout 20; set net:max-retries 2; set net:reconnect-interval-base 3;'
-          sftp_ok() {
-            timeout 60 lftp -c "$SFTP_PRE open -u \"$FTP_USER\",\"$FTP_PASSWORD\" sftp://infousil.beget.tech; cls -1" > /tmp/home.txt 2>/dev/null \
-              && grep -qx "downloads/\?" /tmp/home.txt
+          set -euo pipefail
+          name=play-of-time-v15.71.apk
+          sha=842f937abf484bcd4e61aa7dc2c530b880894ed5769bc56449eda893919ef53e
+          printf '%s  %s\n' "$sha" "apk/$name" | sha256sum -c
+          unzip -tq "apk/$name"
+          command -v lftp >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq lftp; }
+          L() {
+            LFTP_PASSWORD="$FTP_PASSWORD" lftp -c "set cmd:fail-exit yes; set sftp:auto-confirm yes; set net:timeout 20; set net:max-retries 2; open --env-password -u \"$FTP_USER\" sftp://infousil.beget.tech; cd downloads/next; $1"
           }
-          if sftp_ok; then
-            URL="sftp://infousil.beget.tech"; D="${DEST#/}"; PRE="$SFTP_PRE"; echo "подключение: SFTP"
+          parts="$name.${GITHUB_RUN_ID}.part"
+          if L "cls -1" | grep -Fxq "$name"; then
+            L "get $name -o /tmp/already-published.apk"
+            printf '%s  %s\n' "$sha" /tmp/already-published.apk | sha256sum -c
           else
-            URL="$FTP_HOST"; D="$DEST"; PRE="$COMMON"; echo "SFTP не вышел — FTP"
+            for i in 1 2 3 4 5; do
+              if L "put -c apk/$name -o $parts"; then break; fi
+              test "$i" -lt 5
+            done
+            L "get $parts -o /tmp/roundtrip.apk"
+            printf '%s  %s\n' "$sha" /tmp/roundtrip.apk | sha256sum -c
+            L "mv $parts $name"
           fi
-          L() { timeout "$2" lftp -c "$PRE open -u \"$FTP_USER\",\"$FTP_PASSWORD\" \"$URL\"; $1"; }
-
-          L "mkdir -p -f \"$D\"" 60 || true
-          echo "=== что сейчас в $D ==="
-          L "cd \"$D\"; ls" 60 || { echo "Не удалось зайти в папку назначения"; exit 1; }
-
-          # 16.11.2026: заливка на Beget бывает очень медленной (~12 КБ/с), и
-          # оборванная заливка оставляла под настоящим именем обрезанный APK —
-          # телефон его не ставил («не удаётся распарсить пакет»). Теперь
-          # файл льётся под именем .part (next_apk.php берёт только *.apk),
-          # обрыв докачивается с места (put -c), и имя меняется на настоящее
-          # только когда размер на сервере совпал с собранным байт в байт.
-          SIZE=$(stat -c %s "$APK")
-          echo "=== заливаю $NAME ($SIZE байт) ==="
-          done_ok=0
-          for try in $(seq 1 8); do
-            L "cd \"$D\"; put -c \"$APK\" -o \"$NAME.part\"" 300 || echo "попытка $try оборвалась — докачаю"
-            REMOTE=$(L "cd \"$D\"; cls -s --block-size=1 \"$NAME.part\"" 60 | awk '{print $1}' | head -1)
-            echo "на сервере: ${REMOTE:-0} из $SIZE"
-            if [ "$REMOTE" = "$SIZE" ]; then done_ok=1; break; fi
-          done
-          [ "$done_ok" = 1 ] || { echo "Файл не долился — прежние APK на месте"; exit 1; }
-          L "cd \"$D\"; rm -f \"$NAME\"; mv \"$NAME.part\" \"$NAME\"" 60
-          L "cd \"$D\"; cls -1" 60 > /tmp/after.txt
-          cat /tmp/after.txt
-          grep -qx "$NAME" /tmp/after.txt || { echo "Нового APK в папке нет — прежние не трогаю"; exit 1; }
-
-          echo "=== убираю прежние APK ==="
-          for f in $(grep -E '\.apk(\.part)?$' /tmp/after.txt | grep -vx "$NAME"); do
-            L "cd \"$D\"; rm \"$f\"" 60 || echo "не удалось удалить $f"
-          done
-          L "cd \"$D\"; ls" 60
-
-      - name: Завести релиз с этим APK
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.apk.outputs.tag }}
-          name: ${{ steps.apk.outputs.tag }}
-          body: |
-            Debug-сборка, собрана автоматически.
-            Что менялось — в истории коммитов и в `docs/CHANGELOG.md`.
-          files: ${{ steps.apk.outputs.path }}
-          fail_on_unmatched_files: true
+          curl -fsSL --retry 2 --max-time 120 -D /tmp/apk-headers "https://playoftime.online/api/next_apk.php?verify=$GITHUB_RUN_ID" -o /tmp/live.apk
+          grep -Fi "filename=\"$name\"" /tmp/apk-headers
+          printf '%s  %s\n' "$sha" /tmp/live.apk | sha256sum -c
+          if L "cls -1" | grep -Fxq "play-of-time-v15.70.apk"; then L "rm play-of-time-v15.70.apk"; fi
