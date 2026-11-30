@@ -28,6 +28,11 @@ jobs:
           L 'cls -1' | grep -qx 'downloads/\?'
           L "put webapp/report.html -o $temp; get $temp -o /tmp/report-roundtrip.html"
           cmp webapp/report.html /tmp/report-roundtrip.html
-          L "mv $temp report.html"
+          backup="report.html.${GITHUB_RUN_ID}.bak"
+          L "mv report.html $backup"
+          if ! L "mv $temp report.html"; then
+            L "mv $backup report.html"
+            exit 1
+          fi
           curl -fsSL --retry 3 --max-time 15 "https://playoftime.online/report.html?verify=$GITHUB_RUN_ID" -o /tmp/report-live.html
           cmp webapp/report.html /tmp/report-live.html
