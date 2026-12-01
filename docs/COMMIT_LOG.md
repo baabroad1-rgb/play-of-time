@@ -29,6 +29,10 @@ This reverts commit 0d2525654cc673860887e07103fb9908eb20a40c.
 
 [изменённые строки](https://github.com/baabroad1-rgb/play-of-time/commit/0d2525654cc673860887e07103fb9908eb20a40c)
 
+### Link to the existing owner rule on FPF citations
+
+[изменённые строки](https://github.com/baabroad1-rgb/play-of-time/commit/d551bc9b330f03c7f2f1ad6b7e23bce706bf9c84)
+
 ## 23 ноября 2026
 
 ### Добавить второе правило владельца
@@ -3649,4 +3653,4 @@ PARITY_AUDIT фиксирует 2026-08-13 «was stale on 5 of 11 files», а we
 
 ---
 
-Всего записей: 402.
+Всего записей: 403.
