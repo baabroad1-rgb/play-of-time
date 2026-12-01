@@ -2028,10 +2028,16 @@ function faceScale(value, ceiling, floor = 0){
   return value == null ? 0.5 : Math.max(0, Math.min(1, (value - floor) / (ceiling - floor)));
 }
 
+function faceScaleWithMidpoint(value, low, middle, high){
+  if (value == null) return 0.5;
+  if (value <= middle) return faceScale(value, middle, low) / 2;
+  return 0.5 + faceScale(value, high, middle) / 2;
+}
+
 function facePositions(m){
   return {
-    brow: [faceScale(m.earlyVariance, 250000), faceScale(m.lateVariance, 250000)],
-    eyeOpen: [faceScale(m.earlyGeom, 99, 3), faceScale(m.lateGeom, 99, 3)],
+    brow: [faceScaleWithMidpoint(m.earlyVariance, 3, 33, 99), faceScaleWithMidpoint(m.lateVariance, 3, 33, 99)],
+    eyeOpen: [faceScaleWithMidpoint(m.earlyGeom, 3, 33, 66), faceScaleWithMidpoint(m.lateGeom, 3, 33, 66)],
     noseTilt: [1 - (m.redShare ?? 0.5)],
     smile: [faceScale(m.lucky, 3)]
   };
@@ -2074,7 +2080,7 @@ function chFaceParamsAt(set_, before, after, override){
     headW: 62, headH: 80, pupilRadL: 3.5, pupilRadR: 3.5,
     earrings: set_.earrings,
     earRadL: 9, earRadR: 9, mouthLen: 36,
-    smile: index <= 1 ? 12 * (index - 1) : 6 * (index - 1)
+    smile: index <= 1 ? 12 * (index - 1) : 12 * faceScaleWithMidpoint(index, 1, 1.5, 3)
   };
 }
 function chFaceParams(set_, before, after){ return chFaceParamsAt(set_, before, after, null); }
@@ -2291,17 +2297,17 @@ const FACE_GUIDE = [
 const CH_LEGEND = {en:[], ru:[]};
 [
   ["brow", {symmetric:["brow"]}, ["earlyVariance","lateVariance"],
-   "The less your misses vary in size, the higher the brow rises. Left is early, right is late.",
-   "Чем меньше дисперсия промахов, тем выше бровь. Слева ранние, справа поздние."],
+   "The brow is raised at 3 ms² or less, level at 33 ms², and fully lowered at 99 ms² or more. Left is early, right is late.",
+   "Бровь поднята при дисперсии до 3 мс², горизонтальна при 33 мс² и максимально опущена от 99 мс². Слева ранние промахи, справа поздние."],
   ["eyeOpen", {symmetric:["eyeOpen"]}, ["earlyGeom","lateGeom"],
-   "At a geometric mean deviation of 3 ms or less, the eye is fully open. At 99 ms or more, it is a dot. Left is early (red), right is late (blue).",
-   "При среднем геометрическом отклонении до 3 мс включительно глаз раскрыт полностью, при 99 мс и больше — точка. Слева красная зона ранних промахов, справа синяя зона поздних."],
+   "The eye is fully open at a geometric mean deviation of 3 ms or less, halfway at 33 ms, and a dot at 66 ms or more. Left is early (red), right is late (blue).",
+   "При среднем геометрическом отклонении до 3 мс глаз раскрыт полностью, при 33 мс — наполовину, при 66 мс и больше — точка. Слева красная зона ранних промахов, справа синяя зона поздних."],
   ["noseTilt", {feature:"noseTilt"}, ["redShare"],
    "The nose is symmetric at equal error weight. It curves more as one side outweighs the other.",
    "При равном весе промахов нос симметричен. Чем больше перевес одной стороны, тем сильнее нос изгибается в её сторону."],
   ["smile", {feature:"smile"}, ["lucky"],
-   "A higher Luck Index makes a bigger smile. At the chance baseline the mouth is straight.",
-   "Чем выше индекс удачи, тем шире улыбка. На уровне случайных попаданий рот прямой."]
+   "Below 1 the mouth curves downward, at 1 it is straight, at 1.5 it shows a half smile, and at 3 or more the smile is full.",
+   "При индексе удачи ниже 1 уголки рта опущены, при 1 рот прямой, при 1,5 — половина улыбки, от 3 — полная улыбка."]
 ].forEach(([feature, anim, metricKeys, en, ru]) => {
   CH_LEGEND.en.push({feature, anim, metricKeys, desc:en});
   CH_LEGEND.ru.push({feature, anim, metricKeys, desc:ru});
