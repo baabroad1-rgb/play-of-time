@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -619,6 +621,10 @@ private fun AnalyticsContent(
             }
         }
 
+        if (!showRival) {
+            item(key = "training-qualities") { TrainingQualitiesCard(helpMode) }
+        }
+
         // ── DOPPELGÄNGER'S DIARY (только в режиме AI) ────────────────────
         if (showRival) {
             item {
@@ -995,6 +1001,36 @@ private fun AnalyticsContent(
 //  Вопреки прежнему комментарию «всегда ALL_TIME», все значения здесь считаются
 //  по ВЫБРАННОМУ периоду (AnalyticsUseCase складывает их из periodAttempts).
 // ──────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TrainingQualitiesCard(helpMode: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val heading = TextStyle(color = colors.accentColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(color = colors.baseTextColor, fontSize = 13.sp, lineHeight = 19.sp)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardBg)) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clickable(enabled = !helpMode, role = Role.Button) { expanded = !expanded }
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicText(stringResource(R.string.analytics_training_qualities), style = heading)
+            BasicText(if (expanded) "▾" else "▸", style = heading)
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BasicText(stringResource(R.string.analytics_training_speed), style = body)
+                BasicText(stringResource(R.string.analytics_training_skill), style = body)
+                BasicText(stringResource(R.string.analytics_training_confidence), style = body)
+            }
+        }
+    }
+}
 
 @Composable
 private fun SummaryHeader(data: AnalyticsData, helpMode: Boolean = false, minFaceAttempts: Int = 30,

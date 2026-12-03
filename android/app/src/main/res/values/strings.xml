@@ -28,4 +28,8 @@
 
     <string name="progress_bar" translatable="false">Seconds progress bar</string>
     <string name="numeric_countdown" translatable="false">Numeric time while running</string>
+    <string name="analytics_training_qualities">What Play of Time trains</string>
+    <string name="analytics_training_speed">Speed — how quickly you catch the right moment. Analytics shows how close you stop to three seconds and how much your early and late misses vary.</string>
+    <string name="analytics_training_skill">Skill — how steadily you keep time. The balance of red and blue errors shows how strongly your stops lean early or late.</string>
+    <string name="analytics_training_confidence">Self-confidence — how much you trust your sense of time. If an exact hit feels like luck, the Luck Index shows how often you hit the target compared with what chance would predict.</string>
 </resources>
